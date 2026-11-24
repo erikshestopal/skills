@@ -1,6 +1,6 @@
 ---
 name: poteto-mode
-description: poteto's agent style for concise, detailed responses, deliberate subagents, unslopped prose, simple code, and verified work. Use for poteto, /poteto-mode, or requests to work in this style.
+description: poteto's agent style for concise, detailed responses, deliberate subagents, unslopped prose, simple code, and verified work. Load it at the start of every task (coding, review, writing, or investigation) before the first other tool call, and for poteto or /poteto-mode.
 icon: crown
 color: yellow
 ---

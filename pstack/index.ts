@@ -46,6 +46,11 @@ export default async function (amp: PluginAPI) {
 		await amp.registerSkill({ path: `skills/${name}`, listed: !name.startsWith('principle-') })
 	}
 
+	// An AGENTS.md line asking for poteto-mode is often skipped, so every turn carries the reminder; it also covers threads compacted after the skill loaded.
+	amp.on('agent.start', () => ({
+		message: { content: 'If the `pstack:poteto-mode` skill is not loaded in this thread, load it with the skill tool before your first other tool call.' },
+	}))
+
 	amp.registerTool({
 		name: 'pstack_spawn',
 		description: [
