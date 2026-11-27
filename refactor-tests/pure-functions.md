@@ -1,46 +1,27 @@
 # Pure functions
 
-A **pure function** computes its output from its input alone: no I/O, no clock, no randomness, no state it changes. Its test is a table of examples: this input gives that output.
+A **pure function** computes its output solely from its inputs, with no I/O, clock access, randomness, or shared mutable state.
 
 ## Rules
 
-1. **Pure first.** Most of the implementation lives in pure functions, at every layer: domain logic, and the helpers of services, repositories, route handlers and UI. Wherever a pure function can do the job, write one. Classes, I/O and framework code stay thin: they gather the input, call the pure function, and act on its output. Pass what would make a function impure (the time, an ID) in as an argument.
-2. **Input, call, output.** Each test builds the input, calls the function once, and compares the whole output: `expect(fn(input)).toEqual(output)`. Both the input and the expected output are written out in the test, as literal values.
-3. **One example per test.** Each example differs from its neighbours in one visible way, and that difference is what the test is about.
-4. **Tested directly.** Each pure function is tested by calling it, in its own module's test file, not only through the class that calls it.
+1. **Pure first.** Keep domain logic and helpers for services, repositories, route handlers, and UI in pure functions. Keep I/O and framework layers thin: gather inputs, call the pure function, act on its output. Pass time, randomness, and IDs as arguments.
+2. **Input, call, output.** Build literal inputs, call the function once, and compare the whole output against a literal expected value. Never compute the expected value using the code under test.
+3. **One example per test.** Each test differs from its neighbors in one visible way, and that difference is what the test checks.
+4. **Test directly.** Test each non-trivial pure function in its own module's test file rather than only through a caller. Skip trivial one-line getters, renames, or pass-throughs.
 
 ## Cases
 
-For each non-trivial pure function, a test for each of these that applies:
+Cover every applicable case for each non-trivial pure function:
 
-- **Every branch**: one example per path through the function.
-- **Every edge of a bound**: one example just inside, one just outside, one exactly on it.
-- **Empty and full input**: an empty string, list or object, and one with every optional field set.
-- **Values at a type's edge**: zero, a negative number, the longest allowed string, characters outside ASCII.
-
-A trivial function (a one-line rename, getter or pass-through) needs no test of its own.
+- **Every branch.** One example per path through the function.
+- **Every boundary edge.** Just inside, exactly on, and just outside each bound.
+- **Empty and full input.** Empty strings, collections, or records, and an input with every optional field set.
+- **Type edges.** Zero, negative numbers, maximum allowed lengths, and non-ASCII text.
 
 ## Speed
 
-**Budget: 5 ms per test.** A pure function has nothing to wait for, so one over budget has hidden I/O or a very large input: find out which.
+**Budget: 5 ms per test.** A pure function waits on nothing, so anything over budget has hidden I/O or oversized inputs.
 
-## Naming
+## Naming and shape
 
-- The outer `describe` is the function: `describe("slugOf")`. A module of several functions gets a nested `describe` per function.
-- Each `it` names the example input in a few words: `"a plain title"`, `"a title that ends in punctuation"`.
-
-## Shape
-
-```ts
-describe("slugOf", () => {
-  it("a plain title", () => {
-    const title = "Show mileage as a chart";
-    expect(slugOf(title)).toEqual("show-mileage-as-a-chart");
-  });
-
-  it("a title that ends in punctuation", () => {
-    const title = "Fix: plates!";
-    expect(slugOf(title)).toEqual("fix-plates");
-  });
-});
-```
+Group tests by function, with a nested group per function in multi-function modules. Name each test after its example input in a few words, such as `"a plain title"` or `"a title ending in punctuation"`. Structure the suite as a concise table or sequence of literal input-to-output examples.

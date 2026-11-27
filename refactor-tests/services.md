@@ -1,102 +1,32 @@
 # Services
 
-A **service test** builds the service class with a **fake** for each dependency that leaves the process (a repository, a vendor client, the mailer), calls one public method, and checks what came back and what each fake now holds. Everything inside the process runs for real.
-
-The service stays thin: each decision it makes is a pure function tested by `pure-functions.md`, so its tests cover each outcome once, not each case of a decision.
+A **service test** runs the real service and all in-process collaborators, replacing only dependencies that leave the process (repositories, external vendors, mailers) with **fakes**. Keep branching decisions in pure functions tested under `pure-functions.md` so service tests cover each outcome once.
 
 ## Rules
 
-1. **Real inside, fakes at the edge.** Pure functions and other services run for real, built the same way. Only a dependency that leaves the process gets a fake. Build the service with `new` in a `setup()` function in the test file, never from the app's config or singletons.
-2. **One fake per port, typed against it.** A repository's fake is a class that `implements` the repository's interface, lives next to it (`fake-repository.ts`), and keeps its rows in public arrays or maps. A vendor's fake implements the app's own interface for it (`Payments`, `Mailer`), records what it receives, and returns canned answers; never fake a vendor SDK's types. No `vi.mock`, and no `vi.fn` for a constructor dependency. One area's fake is shared by every test file that needs it, never copied.
-3. **A fake passes the round trips.** A repository fake does what the repository guarantees and nothing more, including what its locks guarantee, because the service relies on it. The repository's round-trip suite runs against both the repository and its fake (`round-trips.md`), so the fake can't drift. A guard in the fake that no round trip covers is untested: add the round trip.
-4. **Check state, not calls.** Assert what the method returned, then the state of each fake it changed: a row written, an email sent, a charge created, each compared whole. A call is asserted only for a port that changes the outside world, as the fake's recorded list compared whole. Never assert that a read was or wasn't made, unless the read is itself the requirement (it costs money, it counts against a rate limit); then the fake counts it and the test's name says why.
-5. **Time and IDs are arguments.** The service takes the time (`now: () => Date`) and any ID or token source through its constructor. The test fixes both, and writes out the values they produce. No `vi.useFakeTimers` in a service test. Match an ID by its shape only when the code can't take it as an argument.
-6. **Arrange through the service, or the fake's rows.** Reach a state by calling the service's own methods (`placedOrder()`), or by putting rows in the fake when no method creates them. Never read or set the service's private fields.
-7. **Fresh fakes per test.** `setup()` builds new fakes in every `it`; only constants are shared, so tests pass shuffled and alone.
-8. **One example per test.** One call under test per `it`, which differs from its neighbours' in one visible way, and that difference is what the test is about.
+1. **Real inside, fakes at the edge.** Run pure functions and other in-process services for real. Fake only external boundaries. Construct the service in a local test setup helper rather than loading app config or global singletons.
+2. **One shared fake per port.** A repository fake implements the repository interface, lives next to it, and stores rows in inspectable in-memory collections. A vendor fake implements the app's own port interface (never a vendor SDK's types), records outbound calls, and returns canned responses. Avoid module mocking and ad-hoc stubs for injected dependencies. Share each fake across every test file that needs it.
+3. **Fakes pass round trips.** A repository fake enforces the same guarantees and locking semantics as the real repository and passes the repository's round-trip suite (`round-trips.md`) so it cannot drift. Any guard in a fake without a matching round-trip test needs one.
+4. **Assert state, not internal calls.** Compare the return value whole, then compare the state of each changed fake (written rows, queued emails, recorded charges). Check recorded calls only on outbound ports that change external state. Do not assert reads unless the read itself is a requirement (cost or rate limit); if so, count it in the fake and name the reason in the test.
+5. **Inject time and IDs.** Pass clock and ID or token generators as dependencies, fix them in the test, and assert exact literal outputs. Avoid global fake timers in service tests. Match by shape only when injection is not possible.
+6. **Arrange through public interfaces.** Reach starting states by calling service methods or seeding repository fake collections. Never read or mutate private fields.
+7. **Fresh fakes per test.** Build new fakes in every test so tests pass alone and in random order. Share only immutable constants.
+8. **One example per test.** One public call under test per test, differing from its neighbors in one visible way.
 
 ## Cases
 
-For each public method, a test for each of these that applies:
+Cover every applicable case for each public operation:
 
-- **Every outcome**: each kind of answer it returns, with the writes and sends that go with it, including a call that changes nothing (an unknown ID, an order no longer pending).
-- **Every dependency failing**: each fake that can throw, and what the caller gets, what was left written, and what was logged (spy on `console.error` and assert the error object).
-- **Repeats**: the same call twice (a duplicate webhook, a double click), and a call after one that failed halfway.
-- **Time passing**, for an answer that depends on it: one example on each side, by setting the injected time. The edges of the bound belong to the pure function that decides it.
-- **Every setting it reads**, set and unset.
+- **Every outcome.** Each return kind and its side effects, including no-op paths (unknown ID, already processed state).
+- **Every failing dependency.** Each fake failing or returning an error: what the caller receives, what remained written, and what was logged.
+- **Repeats.** Duplicate calls (duplicate webhooks, retries) and a retry after a partial failure.
+- **Time passing.** One example on each side of a time boundary via the injected clock; test boundary edges in the pure function that computes them.
+- **Configuration.** Every setting the service reads, set and unset.
 
 ## Speed
 
-**Budget: 5 ms per test on fakes or stubs, 50 ms for a test on a real database or subprocess.** Rule 1 stands, so the 50 ms budget is for tests that already exist, each a candidate to move onto fakes. Fresh fakes stay (rule 7), because a fake costs almost nothing. The usual causes:
+**Budget: 5 ms per test on fakes, 50 ms on a real database or subprocess.** Existing real-dependency service tests are candidates to move onto fakes. Usual causes of slowness: real databases or subprocesses where a fake belongs, real sleeps or timers, and heavy setup helpers.
 
-- **A real database, git or other subprocess** where a fake belongs.
-- **Real timers or sleeps.**
-- **A heavy `setup()`.**
+## Naming and shape
 
-## Naming
-
-- The outer `describe` is the class: `describe("OrderService")`; a nested `describe` per method: `describe("placeOrder")`.
-- Each `it` names the example in a few words: `"an order with one item"`, `"an unknown customer"`, `"payments down"`.
-
-Read only the `describe` and `it` lines: they should list every method, and every outcome of each.
-
-## Shape
-
-```ts
-const NOW = new Date("2026-10-30T12:00:00Z");
-const ORDER_ID = "0f8e2d3c-4b5a-4c6d-8e7f-9a0b1c2d3e4f";
-
-function setup() {
-  const orders = new FakeOrderRepository();
-  const payments = new FakePayments();
-  const service = new OrderService(
-    orders,
-    payments,
-    () => NOW,
-    () => ORDER_ID,
-  );
-  return { service, orders, payments };
-}
-
-describe("OrderService", () => {
-  describe("placeOrder", () => {
-    it("an order with one item", async () => {
-      const { service, orders, payments } = setup();
-
-      const result = await service.placeOrder({
-        customerId: "customer-1",
-        items: [{ sku: "mug", quantity: 1 }],
-      });
-
-      expect(result).toEqual({ id: ORDER_ID, total: 1200 });
-      expect(orders.rows).toEqual([
-        {
-          id: ORDER_ID,
-          customerId: "customer-1",
-          total: 1200,
-          state: "pending",
-          placedAt: NOW,
-        },
-      ]);
-      expect(payments.charges).toEqual([
-        { orderId: ORDER_ID, amount: 1200, currency: "gbp" },
-      ]);
-    });
-
-    it("payments down", async () => {
-      const { service, orders, payments } = setup();
-      payments.failNext(new Error("503"));
-
-      await expect(
-        service.placeOrder({
-          customerId: "customer-1",
-          items: [{ sku: "mug", quantity: 1 }],
-        }),
-      ).rejects.toEqual(new Error("503"));
-      expect(orders.rows).toEqual([]);
-    });
-  });
-});
-```
-
-`FakeOrderRepository` lives next to `OrderRepository` and passes its round trips; `FakePayments` implements the app's `Payments` interface, and records each charge.
+Group tests by service (or module), with a nested group per operation. Name each test after its scenario in a few words, such as `"an order with one item"`, `"an unknown customer"`, or `"payments down"`. Reading only the test names should list every operation and outcome. Follow Arrange (build service and fresh fakes with fixed clock/IDs), Act (one public call), Assert (compare result and changed fake state whole).

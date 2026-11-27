@@ -44,7 +44,7 @@ A name is good when:
 - **Its abbreviations are universal** in the domain or language (`id`, `url`, `i` as the index of a short loop). Spell out the rest.
 - **It carries its unit or qualifier when that matters:** `timeoutSeconds`, `priceInPence`, `isExpired`, `hasPaid`.
 - **A function says what it does and returns:** a verb phrase for an action, a noun or question for a query. A function with a side effect sounds like one.
-- **Its length tracks how far it travels:** short in a three-line lambda, full for an export. Drop words the context already gives (`order.orderId` → `order.id`).
+- **Its length tracks how far it travels:** short in a three-line local function, full for an export. Drop words the context already gives (`order.orderId` → `order.id`).
 - **Every word carries meaning.** `data`, `info`, `manager`, `helper`, `util`, `temp`, `foo` and a `2` suffix go, unless the word truly is the meaning.
 - **It is true.** It describes all of what the code does today.
 
@@ -65,15 +65,15 @@ Linter and compiler directives, licence headers, and doc comments that generate 
 
 ## Dictionaries
 
-A **dictionary** is any place the project defines its words: `GLOSSARY.md`, a domain or ubiquitous-language doc, a terms section in the docs, a spell-check word list (`cspell`, `codespell`). Search for them before the vocabulary step. A project with none stays with none.
+A **dictionary** is any place the project defines its words: `GLOSSARY.md`, a domain or ubiquitous-language doc, a terms section in the docs, a spell-check word list. Search for them before the vocabulary step. A project with none stays with none.
 
 A dictionary's term is the default for its concept. When you choose a different one, or split or merge terms, change the entry in the same round as the rename: the new term, an accurate definition, the retired word gone. Add an entry for each domain concept the dictionary should have but lacks. Historical records such as ADRs and changelogs keep the words of their time.
 
 ## Method
 
-1. **Baseline.** On a new branch, run lint, type checks, build and tests, and record the results. Done when all pass.
+1. **Baseline.** Run the project's linter, type checks, build, and tests, and record the results. Done when all pass.
 2. **Vocabulary.** Read the scope and the dictionaries, and write a table: each concept, the names it has today, the one term it will use. Include each term with several meanings, and how it splits. Done when every name in scope maps to a row or is marked as already good.
-3. **Rename in rounds.** One concept or one module per round, outermost names first, with its dictionary entries. After each round run the checks, then commit. If a check goes red, undo the round and take a smaller step. Leave the branch unpushed. Done when every row of the table is applied.
+3. **Rename in rounds.** One concept or one module per round, outermost names first, with its dictionary entries. After each round run the checks, then commit. If a check goes red, undo the round and take a smaller step. Done when every row of the table is applied.
 4. **Comments.** Now that the names are done, apply the comment standard across the scope, in a round of its own, so the new names can replace what the comments said.
 5. **Sweep.** Go through the scope once more, file by file, against both standards. Done when you have opened every file in scope, no old term from the table remains in the code or the dictionaries, and all checks pass.
 

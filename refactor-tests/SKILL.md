@@ -1,159 +1,134 @@
 ---
 name: refactor-tests
-description: Bring a file, class or branch's tests up to the rules for each test type, and cover every case. Run it with what to refactor, such as a file or a PR.
-disable-model-invocation: true
+description: "Write, audit, review, and refactor tests in any language. Gates new tests against junk patterns and test-only seams, audits and removes low-value or duplicate tests with proof, assigns each test to the fastest level that proves its contract, enforces per-type rules and coverage, and checks suite speed."
 ---
 
 # Refactor tests
 
-Each **test type** has its own file next to this one: what the type checks, its rules, the cases it must cover, how its tests are named, and the shape of one. Find the type of each test in scope, read its file, and apply every rule in it.
+Use this skill whenever writing, changing, reviewing, auditing, or refactoring tests. One value bar governs every mode: each test protects observable behavior, a credible regression, or an independent contract at the fastest level that can prove it.
 
-| Test type                                   | File                |
-| ------------------------------------------- | ------------------- |
-| Browser tests (a real browser, the whole app) | `browser.md`      |
-| Database round trips (a repository's tests) | `round-trips.md`    |
-| Pure functions                              | `pure-functions.md` |
-| Route handlers                              | `route-handlers.md` |
-| Services                                    | `services.md`       |
+## Test types
 
-Web component tests have no file here. **Push down** and the speed table apply to them, and those that stay are left as written.
+Read the reference file for each test type in scope and apply its rules, cases, naming, and budget.
 
-**Never add browser tests to a project that has none.** No Playwright, no browser test files: write no browser test, add no Playwright dependency or config, and leave `browser.md` unread. A case only a browser could prove goes in the report as untested.
+| Test type | File |
+| --- | --- |
+| Pure functions | `pure-functions.md` |
+| Services | `services.md` |
+| Database round trips (repository storage) | `round-trips.md` |
+| Route handlers | `route-handlers.md` |
+| Browser tests (real browser, whole app) | `browser.md` |
 
-## Goal
+UI component tests have no separate file. **Push down**, the **Authoring gate**, and **Speed** apply to them, and tests that stay keep their existing style.
 
-The **scope** is what you were asked to write or refactor tests for: a file, a class, or a branch's changes. You are done when all four hold:
+**Never add browser tests to a project that has none.** When a project has no browser test runner or browser test files, add no browser test, runner, or config, and leave `browser.md` unread. Report any case only a browser could prove as untested.
 
-1. **Written to the rules.** Every test in scope whose type has a file here follows every rule of that file, with its naming and shape.
-2. **Every case covered.** Every public method of the code in scope has tests, and every case its type's **Cases** list names has a test of its own, at the fastest level that can prove it. List the cases for each method before you write or move a test, then tick each one off against a named `it`; a case with no test is a gap, whatever else passes.
-3. **Every cost within the scale.** Tests, files and the suite are within the budgets of **Speed** when measured, or reported as that section says.
-4. **Every test at the fastest level that can prove it.** Each test in scope outside `pure-functions.md` has a verdict under **Push down**.
+## Authoring gate
 
-Then `pnpm format`, `pnpm lint` and `pnpm test` pass, and the tests also pass shuffled (`pnpm vitest run --sequence.shuffle <file>` in the test's package) and one at a time. Browser tests run as **Running** in `browser.md` says.
+Before adding or changing a test, answer four questions. A missing answer means do not add the test yet.
 
-Work in this order: the baseline from **Speed**, **Push down**, the type's rules and cases, then **Speed**'s fixes. Each test then gets polished only once it has its final level.
+1. What observable behavior, invariant, or independent contract does it protect?
+2. What credible regression makes it fail?
+3. Why does existing coverage not already catch that failure? Give each contract one primary owner at the strongest boundary. Another layer needs its own distinct risk, such as transport or lifecycle wiring. Prefer extending a table-driven case or shared fixture over writing a near-duplicate test.
+4. Does it need a test-only production seam, such as an export, flag, wrapper, or hook that no production caller uses? If yes, test through the real boundary instead.
 
-## Push down
+A bug regression test must fail on the pre-fix code for the intended reason and pass after the fix. Put one regression at the owning boundary instead of replaying the same bug at every layer it crosses.
 
-Be aggressive: a test stays at a slow level only for what the table below says only that level can prove. The ladder, fastest first, is pure function, service, route handler or web component, browser. For each test in scope that isn't a pure-function test, try the fastest rung first and stop at the first that can prove what the test checks. Write a one-line **verdict** for it in your working notes: _stays_ (what only this level proves), _moves_ (to which level) or _removed_ (the faster test that covers it).
+## Junk patterns
 
-| Level         | Stays at this level                                                 | Moves down                                        |
-| ------------- | ------------------------------------------------------------------- | ------------------------------------------------- |
-| Browser       | One journey per critical flow, and what needs a real browser        | Edge cases and logic, to route or component tests |
-| Route handler | Each status code once, each outside service's wiring, each follow-up effect | Every further reason for a status          |
-| Service       | Each outcome once, and what lands in the fakes                      | Decisions, to pure functions                      |
-| Round trip    | SQL behaviour, filter edges and locks                               | Row mapping written in TypeScript                 |
-| Web component | Rendering and interaction                                           | Formatting and state logic                        |
+Reject any new test that matches one of these, and target existing matches during an audit, unless the **Retention bar** names the contract it independently guards.
 
-**Extract to test.** Pull out a small pure function when the code holds a real decision (a branch, a calculation, a parse) and the function gets a name from the domain. Move the code unchanged, under **Refactoring**, and keep it reachable through its module's real interface: a pass-through or a private helper made public only for a test stays where it is. When a test can only move by changing logic, its verdict is _stays_.
+- Assertion-free coverage probes, self-comparisons, identity copiers, or expected values computed by the code under test.
+- Copied fixtures, inventories, manifests, export lists, or exact source, import, and string greps.
+- Private helper or call-shape tests duplicated at real boundaries, duplicate invocations of the same contract, or component-local replays of shared helpers.
+- Tests that exist only to preserve test-only exports, globals, wrappers, or dead production code with no non-test callers.
+- Mocks that implement the asserted behavior, one mock standing in for different APIs, fixtures supplying the result or ordering the owner should produce, or persistence checked against a store the path never writes.
+- Capability tests that restate declared flags instead of exercising the behavior, negative controls that pass for an unrelated guard, or test names claiming behavior the assertions never verify.
 
-**Remove duplicates.** A test whose every assertion a faster or same-level test already proves is removed, slowest first. Search every test that exercises the code in scope. Change and delete only tests in scope, and report an out-of-scope duplicate with the faster test that covers it.
+## Retention bar
 
-**Proof.** A test moves or goes only after the proof, one check per thing it asserted:
+The retention bar takes precedence over **Push down** and **Speed**. Keep a test when it independently guards a public API, extension interface, protocol, configuration, migration, storage, security, platform, default, exact-byte, cross-language, packaging, release, or architecture contract. Also keep:
 
-1. Name the faster test that covers it, writing that test first if it doesn't exist yet.
-2. Temporarily break that behaviour in the code, and confirm a remaining test goes red.
+- Call ordering when order is observable behavior.
+- Regressions with a credible failure mode.
+- Source inspection when it is the cheapest independent guard that catches contract drift and survives identifier-only refactors.
+
+Static or slow alone is not a reason to delete a test. Never delete a failing baseline test to get green. When refactoring without changing behavior, report the bug, pin current behavior, and add a skipped failing test named for the bug. When bug fixes are in scope, reproduce the failure at the owner boundary and fix the owner.
+
+## Push down and deduplicate
+
+Keep a test at a slower level only for what only that level proves, or what the **Retention bar** protects. Walk the ladder from fastest to slowest: pure function, service, route handler or UI component, browser. Stop at the first level that proves the claim and record a verdict for each test in scope: *stays* (what only this level proves), *moves* (target level), or *removed* (faster test or junk pattern).
+
+| Level | Stays at this level | Moves down |
+| --- | --- | --- |
+| Browser | One journey per critical flow, and behavior needing a real browser | Edge cases and logic, to route or component tests |
+| Route handler | Each status code once, outside-service wiring, follow-up effects | Additional reasons for the same status |
+| Service | Each outcome once, and what lands in fakes | Branching decisions, to pure functions |
+| Round trip | Storage behavior, filter edges, and locks | Row mapping in application code, to pure functions |
+| UI component | Rendering and interaction | Formatting and state logic, to pure functions |
+
+**Extract pure functions.** Pull out a small pure function when code holds a real decision (a branch, calculation, or parse) and earns a domain name. Keep it reachable through the module's real interface without adding test-only exports or seams.
+
+**Clean up seams on deletion.** When deleting redundant or junk tests, also remove obsolete test-only exports, wrappers, globals, and dead production paths instead of leaving aliases. Optimize for confidence, not deletion count.
+
+**Prove every move or deletion.** Before moving or deleting a test, confirm what failure it detects, whether non-test callers use its seam, and what stronger proof remains. For duplicates or moves:
+
+1. Name the faster or stronger test that covers each assertion, writing it first if missing.
+2. Temporarily break that behavior in production code and confirm a remaining test fails for that reason.
 3. Revert the break.
 
-With no red test, the verdict is _stays_ until a faster test goes red on that break.
+If no remaining test fails, the test *stays* until one does.
 
 ## Assertions
 
-Write one `expect` per thing a test checks, in the order a reader asks about them: what came back, then each effect. Each failure then names the one thing that broke. Compare each thing whole (`toEqual` on the whole value), and keep unrelated values out of a shared array:
+Write one assertion per checked outcome in the order a reader expects: return value first, then each effect. Compare each value whole, and keep unrelated values out of a shared collection.
 
-```ts
-expect(response.status).toBe(201);
-expect(await response.json()).toEqual({
-  id: expect.stringMatching(UUID),
-  total: 1200,
-});
-expect(payments.charges).toEqual([{ amount: 1200, currency: "gbp" }]);
-```
+Write literal expected values for everything the test knows (messages, built URLs, fixed times). Check values the test cannot know (generated IDs, tokens) by their shape, such as length and character set, rather than a generic type check. On web pages, use the browser runner's auto-retrying assertions (see `browser.md`).
 
-Write out every value the test can know: an error message, a URL built from an ID it has, a time it set. Match a value it can't know (a generated ID, a token, a session URL) by its **shape**: `expect.stringMatching(/^[0-9a-f]{64}$/)` for a 32-byte hex token, a UUID pattern for an ID. A shape fails on an empty string, a wrong format or a value in the wrong field, where `expect.any(String)` passes them all.
+## Workflow
 
-On a page, a browser test uses Playwright's auto-retrying assertions instead of `toEqual` on a value it has read (rule 3 of `browser.md`).
+Keep discovery read-only first. Read the full test, production owner, callers, overlapping tests, and relevant history before editing. Never edit source or tests while a test runner is running in the working copy.
 
-## Refactoring
+Work in this order:
 
-A refactor keeps the code's **semantics**: every caller sees the same answers, errors, writes and calls as before. Within that, change anything: tests and application code alike, interfaces as well as implementations (rename, move, split, merge, extract a pure function, change a signature and every caller with it).
+1. **Baseline.** On a quiet machine, run the project's formatter, linter, type checks, and tests using the project's own commands. When refactoring for speed, record baseline suite CPU time, test count, and per-file and per-test timings.
+2. **Audit and push down.** Apply the **Junk patterns**, **Retention bar**, and **Push down** verdicts before polishing tests so each test lands at its final level first.
+3. **Apply type rules and coverage.** Bring every test in scope up to its test-type file. List every public operation and required case from that file's **Cases** section before editing, and match each case to a named test. Split oversized modules into single-subject files with matching test files when it clarifies ownership, pricing the setup cost first.
+4. **Fix speed.** Address any budget overruns under **Speed**.
 
-**Split** big files as part of the refactor: above all, move helper functions out of the class or file that uses them into modules grouped by what they are about (an order's state changes in one, the text of its emails in another), each module with its own test file. Each module then has one subject, and its tests read as its list of cases. A split is a round like any other, priced before it is made (see **Speed**), because it multiplies whatever each test pays for.
-
-Work in **rounds**: one change at a time, then `pnpm lint` and `pnpm test`, green before the next round. A test that goes red after a round means the round changed behaviour: undo it and take a smaller step.
-
-A change of behaviour (a bug found, a case handled differently) is outside the refactor: report it, and leave the code as it behaves today, with a test that pins today's behaviour. Next to it, write the test for the right behaviour, red, and skip it (`it.skip`, Vitest's `xit`), named for the bug, so the fix only has to unskip it and delete the pin:
-
-```ts
-it("a negative amount (today: £-5)", () => {
-  expect(formatPounds(-500)).toEqual("£-5");
-});
-
-it.skip("a negative amount (bug: should read -£5)", () => {
-  expect(formatPounds(-500)).toEqual("-£5");
-});
-```
+Execute changes in small **rounds**. After each round, run the project's linter, type checks, and tests; stay green before starting the next round. If a pure-refactor round breaks a test, undo it and take a smaller step. At the end, verify the project's formatter, linter, type checks, and tests pass, including random-order and single-test runs where the runner supports them.
 
 ## Speed
 
-One example per test with fresh state multiplies whatever each test's setup costs. One suite grew from 825 tests to 2,200 this way, and its CI run went from 6 minutes to past its 20-minute limit, while elapsed time on a 16-core laptop barely moved. So price the work, and measure it.
-
-### The scale
-
 A cost belongs at the highest level that can carry it.
 
-| Level    | Paid                               | Budget                                                  | What belongs here                                                                       |
-| -------- | ---------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| **Run**  | Once per `vitest run`              | Seconds are fine                                        | Compiling the app, running migrations once and saving a snapshot, building fixture templates, all in `globalSetup` |
-| **File** | Once per test file                 | 100 ms, from the first import to the end of `beforeAll` | Importing the app, starting it, starting its database from the snapshot                 |
-| **Test** | Every test, its own setup included | Its type's file; 100 ms for a test that needs fresh real state (a database or a subprocess of its own) | One request, one round trip, one call                 |
+| Level | Paid | Budget | What belongs here |
+| --- | --- | --- | --- |
+| **Run** | Once per test run | Seconds | Compiling the app, migrating once into a snapshot, building fixture templates in global setup |
+| **File** | Once per test file | 100 ms (import through file setup) | Importing and starting the app or database from a snapshot |
+| **Test** | Every test (including per-test setup) | Per type file; 100 ms max for fresh real state | One call, one round trip, or one request |
 
-Vitest gives each test file a new process by default, so something kept in memory is gone by the next file: the run level hands its results on as files on disk.
+When the runner isolates files in separate processes, pass run-level artifacts through files on disk.
 
-**Suite:** the full suite's CPU time (user + system) rises by no more than 25% against the baseline, and fits CI's job limit if the project has one.
+**Suite budget.** Full-suite CPU time (`user` + `sys` via the system's time tool on the project's test command) rises by no more than 25% over baseline and stays within CI limits.
 
-### Measuring
+**Measuring.** Build one category table per affected module or package, before and after, using durations from the project's test runner or profiler. Assign each file one category (`Services (fakes)` and `Services (real)` separately; mixed files take real; uncategorized files show as unclassified). Repeat any over-budget test or file three times and report the median. Total and time share include file setup; per-test average and over-budget counts use each test's own time plus per-test hooks. Measure browser tests in a separate table (see `browser.md`).
 
-`<skill-dir>` is the folder holding this file.
+**Fixing.** Price splits before making them (new test count times per-test setup cost) and confirm the root cause before optimizing. Fix in this order:
 
-- **Baseline first, on a clean checkout of the base commit,** on a quiet machine. Record the suite's CPU time, its test count, and each test's and file's cost. Note the machine's load, and treat a loaded run as rough.
-- **Suite:** `/usr/bin/time -p pnpm test`, and add `user` and `sys`. Elapsed time hides extra work on a many-core machine, so the suite's check is CPU time.
-- **Tests and files, by category:** one table per package the scope touches, before and after. `<tmp>` is a temporary directory outside the repository.
-  1. Write `<tmp>/map.json`, giving each test file one category, for the files of both the before and the after state. Declare a category for each test type present, with its budget from its file, and for each other kind of test the package has (web components), with no `budget_ms`. `Services (fakes)` and `Services (real)` are separate categories, and a file mixing both takes the real one. A file left out shows as `Unclassified`.
-     ```json
-     {
-       "file_budget_ms": <the File level's budget>,
-       "categories": [{ "name": "Pure functions", "budget_ms": <its budget> }, { "name": "Web components" }],
-       "files": { "src/slug.test.ts": "Pure functions" }
-     }
-     ```
-  2. In the package, run the whole of it once, one file at a time: `pnpm vitest run --no-file-parallelism --reporter=<skill-dir>/scripts/speed-reporter.mjs > <tmp>/pass.log`.
-  3. Re-run three times, to `<tmp>/rerun-1.log` and so on, the same command with the files that `node <skill-dir>/scripts/speed-table.mjs --map <tmp>/map.json --over <tmp>/pass.log` lists. Take the median of each line for anything you report as over budget.
-  4. Print the table with `node <skill-dir>/scripts/speed-table.mjs --map <tmp>/map.json <tmp>/pass.log <tmp>/rerun-*.log`.
+1. Prepare once per run and copy per test (database snapshots, fixture templates).
+2. Replace a real dependency with a fake where the test type allows it.
+3. Share read-only real fixtures across a file as a last resort, and note the reduced isolation in the report.
 
-  **Total** and **Time share** include **Setup**: imports, setup files, `beforeAll` and `afterAll`. **Avg per test** and **Over budget** use each test's own time, `beforeEach` and `afterEach` included. Browser tests get a table of their own, measured with Playwright's reporter (**Speed** in `browser.md`). Tests any other runner owns are named in the report instead.
+Move first-test warm-up into file setup so tests stay fast in random order. Never weaken assertions, break black-box boundaries, or raise timeouts to hide slowness.
 
-### Fixing
+## Report
 
-- **Price a change before making it.** Before a round that splits tests or gives each example fresh state, multiply the new test count by the setup cost per test. If the result breaks a budget, make the setup cheap first.
-- **Find the cause first.** Each cost over budget gets a named cause, confirmed by measuring where its time goes. The type's file lists the usual suspects.
-- **Fix in this order:**
-  1. Prepare once per run and copy per test: a database snapshot, a template of a fixture. Tests stay isolated and usually don't change.
-  2. Replace a real dependency with a fake, where the test's type allows it.
-  3. Share expensive real fixtures across a file, only in a file whose tests only read, and say so in the report. This gives up some isolation, so it comes last.
-- **Each fix is a round**, measured again afterwards.
-- **Warm-up moves into setup.** Whatever only the first test would pay moves to `beforeAll`, because tests also run shuffled and any of them can be first.
-- **Speed stays within the rules.** Every test keeps its type's rules, its cases, its assertions and its isolated data. Route tests stay black box against the whole app, framework included. Test timeouts and CI's `timeout-minutes` stay as they are.
-- **Slow application code** is in scope when the fix keeps semantics, under **Refactoring**. A fix that would change behaviour is reported.
+Include in the final report (and put the category speed table and moved/removed list in a `## Test speed` section on a pull request when speed was measured):
 
-### Report
-
-The first two items go in your final summary and in the PR description, the rest in your final summary. On the PR, add them as a `## Test speed` section, or replace that section when it exists: `gh pr edit` on an open PR, and the description itself when you open one.
-
-- The category table of each package, before and after.
-- Each test moved or removed, and the test that now covers it.
-- Suite CPU time and test count, before and after.
-- The slowest ten tests and files, before and after.
-- Each test or file still over budget, with its time, its cause and the change that would fix it.
-- Duplicates outside the scope, each with the faster test that covers it.
-- Slow tests outside the scope or owned by another runner, left as they are.
+- Tests added, moved, or removed, with the covering test or junk pattern for each.
+- Retained contracts or false positives that stayed, and why.
+- Production simplifications and deleted test-only seams, reported separately from test changes.
+- Speed results when measured: before/after category tables, suite CPU time and test count, slowest tests/files, and anything still over budget with cause and fix.
+- Out-of-scope duplicates, untested browser-only cases, and product bugs found.
+- Exact formatter, linter, type-check, and test commands run and their results.

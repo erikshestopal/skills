@@ -1,92 +1,33 @@
 # Route handlers
 
-A **route test** is a black-box, end-to-end test. It starts the whole app as it runs in production (the framework serving the route handlers, with the real config, services and repositories, on a real database with the app's migrations) and replaces only the outside world: each service the app calls is a **fake**, a small HTTP server in the test's own process. The test then sees the app as a caller and the outside world do: a request goes in over HTTP, and the test checks the answer, and what each fake received.
-
-The handler stays thin: what it parses or checks is a pure function tested by `pure-functions.md`, so its route tests cover each outcome once, not each case.
+A **route test** is a black-box HTTP test against the real app (framework, config, services, repositories, and migrated real database) with only external services replaced by **fakes** (small in-process HTTP servers). Keep parsing and branching in pure functions (`pure-functions.md`) so route tests cover each outcome once.
 
 ## Rules
 
-1. **Whole app, nothing mocked.** Start the app once per file in `beforeAll`, and close it in `afterAll`. The app reaches each outside service through a URL in its env, so the harness points those at the fakes, as an environment would. A fake implements the endpoints the app calls, with the real API's auth, and keeps what it receives in memory for the test to read. Add an endpoint to a fake when the app starts calling it.
-2. **Black box.** A test touches the app only over HTTP. It never reads or writes the app's database or imports its modules. An effect the app keeps to itself shows through a **follow-up request**: the order now reads as paid, or the token just used now gets a 403.
-3. **The request in the test.** Write the `fetch` out in the `it`, with its method, path, headers and body, so the test reads as the request it sends. Helpers only arrange: put data in a fake, or bring the app to a state through its own routes (`placeOrder`).
-4. **Arrange through the front door.** Reach every state the way production does: through the app's routes, and through what the fakes hold or send (a webhook the fake signs). For time passing, move the clock: the app runs in the test's process and reads its `Date`, so `vi.useFakeTimers({ toFake: ["Date"] })` and `vi.setSystemTime(...)` move only the clock, while timers, sockets and the database run on.
-5. **Isolated data.** Every test works on records of its own (a customer, an order, an ID no other test uses), and reads back only those from the fakes. A route that answers about everything, such as a batch job, gets a check that its own record is among the answers (`toContain`).
-6. **One environment per file.** The app reads its env once, so a case that needs a setting unset, such as a secret not configured yet, gets a file of its own, with the app started without it.
-7. **One example per test.** One request under test per `it`, which differs from its neighbours' in one visible way, and that difference is what the test is about. Follow-up requests only observe.
-
-Work the handler leaves for after its answer runs after the response: wait for its effect on a fake with `vi.waitFor`. Where it should do nothing, prove that the work after the answer has finished, by a signal the app already gives or a follow-up request, then check that no fake received anything.
+1. **Whole app, nothing mocked.** Start the app once per file and close it after the file. Point the app's external-service URLs at local HTTP fakes via environment settings. Each fake implements the endpoints and auth the app expects and records received requests in memory.
+2. **Black box.** Interact with the app only over HTTP. Never touch the database directly or import internal modules. Verify internal state changes through a follow-up HTTP request (for example, fetching the order shows it as paid, or reusing a consumed token returns 403).
+3. **Request visible in the test.** Write the HTTP method, path, headers, and body directly in the test. Keep helpers strictly for arranging fake state or calling setup routes.
+4. **Arrange through the front door.** Reach starting states through the app's own routes and through fake data or signed webhooks. For time-dependent routes, control the app's clock without blocking timers, sockets, or the database.
+5. **Isolated data.** Give each test its own records and IDs and read back only its own fake entries. For endpoints that list across records, assert that the test's own record is present.
+6. **One environment per file.** When testing missing or alternate environment configuration, start the app in a separate test file with that configuration.
+7. **One example per test.** Send one primary request under test per test, differing from neighbors in one visible way. Follow-up requests only observe.
+8. **Async work after response.** Wait for background effects on a fake using a short-interval polling assertion. To prove background work did nothing, wait for a completion signal or follow-up state first, then assert no fake received a request.
 
 ## Cases
 
-For each route, a test for each of these that applies:
+Cover every applicable case for each route:
 
-- **Every status code** the handler answers with, once. Each further reason for a status is tested where it is decided: a missing and a wrong token are two pure-function or service tests, and one 401 here.
-- **Every outcome** of the request: what each outside service receives, and what a follow-up request shows, including requests that change nothing.
-- **An outside service down** (its fake answering 503), and what the caller gets.
-- **Work after the answer**: its effect, and that a request it ignores sends nothing.
-- **Time passing**, for a route whose answer depends on it (an expiry, a timeout): one example on each side.
-- **Every setting the handler itself reads**, set and unset. A setting passed on to a service or a pure function is tested there.
+- **Every status code once.** Push multiple reasons for the same status down to pure-function or service tests.
+- **Every outcome.** Response status and body, what each external fake received, and what a follow-up request shows, including no-op requests.
+- **Downstream failure.** An external fake returning an error (such as 503) and the caller-visible result.
+- **Background work.** Both the expected effect and an ignored request sending nothing.
+- **Time passing.** One example on each side of an expiry or timeout.
+- **Handler configuration.** Every setting the handler itself reads, set and unset.
 
 ## Speed
 
-**Budget: 100 ms per test.** The usual causes:
+**Budget: 100 ms per test.** Usual causes of slowness: compiling routes on first request (build once per run), fixed sleeps, slow polling intervals, production retry backoffs or password-hashing costs not shortened in test config, unfaked external calls timing out, and long multi-route arrange chains.
 
-- **Routes compiled on first request.** Build the app once per run.
-- **Fixed sleeps**, in the test or the app.
-- **Polling at a slow interval.** Give `vi.waitFor` a short `interval`.
-- **Real retry backoff or timeouts in the app.** Make the delay a setting the harness shortens.
-- **An outside service with no fake**, waiting on DNS or a connection.
-- **Deliberately expensive work**, such as password hashing at production cost.
-- **Long arrange chains** through many routes.
+## Naming and shape
 
-## Naming
-
-- The outer `describe` is the method and path: `describe("POST /api/orders")`; with ", without PAYMENTS_KEY" in a file with a setting unset.
-- Each `it` starts with the status, then names the request in a few words: `"201: an order with one item"`, `"401: no bearer token"`, `"409: an order paid twice"`.
-
-Read only the `it` lines: they should list every status the route answers with.
-
-## Shape
-
-```ts
-let app: TestApp;
-beforeAll(async () => {
-  app = await startApp();
-});
-afterAll(() => app.close());
-
-describe("POST /api/orders", () => {
-  it("201: an order with one item", async () => {
-    const customer = addCustomer(app);
-
-    const response = await fetch(`${app.url}/api/orders`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${customer.token}` },
-      body: JSON.stringify({ items: [{ sku: "mug", quantity: 1 }] }),
-    });
-
-    expect(response.status).toBe(201);
-    const order = await response.json();
-    expect(order).toEqual({ id: expect.stringMatching(UUID), total: 1200 });
-    expect(app.payments.chargesFor(customer.id)).toEqual([
-      { amount: 1200, currency: "gbp" },
-    ]);
-    const read = await fetch(`${app.url}/api/orders/${order.id}`, {
-      headers: { authorization: `Bearer ${customer.token}` },
-    });
-    expect(await read.json()).toEqual({ ...order, state: "paid" });
-  });
-
-  it("401: no bearer token", async () => {
-    const response = await fetch(`${app.url}/api/orders`, {
-      method: "POST",
-      body: JSON.stringify({ items: [{ sku: "mug", quantity: 1 }] }),
-    });
-
-    expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: "unauthorized" });
-  });
-});
-```
-
-`startApp` starts the fakes, the database and the app, and points the app's env at them; `addCustomer` puts a customer of the test's own in the fakes.
+Group tests by HTTP method and path (such as `"POST /api/orders"`, appending the missing setting when testing alternate config). Start each test name with the status code and a few words on the request, such as `"201: an order with one item"` or `"401: no bearer token"`. Reading only test names should list every status code the route returns. Follow Arrange (start app once per file, seed fakes), Act (one explicit HTTP request), Assert (status, whole response body, fake records, follow-up request).
